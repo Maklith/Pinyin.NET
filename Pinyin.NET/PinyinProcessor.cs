@@ -67,12 +67,14 @@ public class PinyinProcessor
         // 复用你现有的 GetPinyin 逻辑进行分词和查字典
         var pinyinItem = GetPinyin(text);
 
-        var tokens = new PinyinToken[pinyinItem.Keys.Count];
+        if (pinyinItem.Keys is not { } keys || pinyinItem.SplitWords is not { } words || keys.Count != words.Length)
+            throw new InvalidOperationException("Each token must have a corresponding source word.");
 
-        for (int i = 0; i < pinyinItem.Keys.Count; i++)
+        var tokens = new PinyinToken[keys.Count];
+        for (int i = 0; i < tokens.Length; i++)
         {
-            var pinyinList = pinyinItem.Keys[i];
-            var originalStr = pinyinItem.SplitWords[i];
+            var pinyinList = keys[i];
+            var originalStr = words[i];
 
             // 转换 List<string> 为 string[]
             string[] fullPinyins = pinyinList.ToArray();
@@ -211,9 +213,9 @@ public class PinyinProcessor
     // 定义 JSON 数据模型
     private class CharModel
     {
-        [JsonPropertyName("char")] public string Char { get; set; }
+        [JsonPropertyName("char")] public required string Char { get; init; }
 
-        public string[] pinyin { get; set; }
+        public required string[] pinyin { get; init; }
     }
 
     #region 字符与正则定义

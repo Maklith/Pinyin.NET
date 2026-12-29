@@ -61,7 +61,7 @@ public class PinyinSearcher<T>
         });
 
         return results.OrderByDescending(result => result.Weight)
-            .ThenBy(result => result.Source.ToString().Length);
+            .ThenBy(result => SourceLength(result.Source));
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ public class PinyinSearcher<T>
             .UnorderedItems
             .Select(candidate => candidate.Element)
             .OrderByDescending(candidate => candidate.Weight)
-            .ThenBy(candidate => candidate.Item.Source.ToString().Length)
+            .ThenBy(candidate => SourceLength(candidate.Item.Source))
             .Take(maximumResults)
             .ToList();
         var results = new List<SearchResults<T>>(selectedCandidates.Count);
@@ -411,11 +411,13 @@ public class PinyinSearcher<T>
         return result;
     }
 
-    private class CachedItem
+    private static int SourceLength(T source) => source?.ToString()?.Length ?? 0;
+
+    private sealed class CachedItem
     {
-        public T Source { get; set; }
-        public string OriginalString { get; set; }
-        public PinyinToken[] PinyinTokens { get; set; }
+        public required T Source { get; init; }
+        public required string OriginalString { get; init; }
+        public required PinyinToken[] PinyinTokens { get; init; }
     }
 
     private readonly record struct SearchCandidate(CachedItem Item, double Weight);
@@ -446,7 +448,7 @@ public class PinyinSearcher<T>
             var weightComparison = x.Weight.CompareTo(y.Weight);
             return weightComparison != 0
                 ? weightComparison
-                : y.Item.Source.ToString().Length.CompareTo(x.Item.Source.ToString().Length);
+                : SourceLength(y.Item.Source).CompareTo(SourceLength(x.Item.Source));
         }
     }
 }
