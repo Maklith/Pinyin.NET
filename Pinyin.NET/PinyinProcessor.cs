@@ -45,7 +45,7 @@ public class PinyinProcessor
 
         foreach (var item in data)
         {
-            var pinyins = item.pinyin;
+            var pinyins = item.Pinyin;
             if (format == PinyinFormat.WithoutTone)
             {
                 // 去重并去声调
@@ -211,11 +211,13 @@ public class PinyinProcessor
     }
 
     // 定义 JSON 数据模型
-    private class CharModel
+    private sealed class CharModel(string @char, string[] pinyin)
     {
-        [JsonPropertyName("char")] public required string Char { get; init; }
+        [JsonPropertyName("char")]
+        public string Char { get; } = @char ?? throw new JsonException("Missing char in pinyin data.");
 
-        public required string[] pinyin { get; init; }
+        [JsonPropertyName("pinyin")]
+        public string[] Pinyin { get; } = pinyin ?? throw new JsonException("Missing pinyin in pinyin data.");
     }
 
     #region 字符与正则定义

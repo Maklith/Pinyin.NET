@@ -30,12 +30,7 @@ public class PinyinSearcher<T>
             var text = selector(item);
             if (string.IsNullOrEmpty(text)) continue;
 
-            _cachedItems.Add(new CachedItem
-            {
-                Source = item,
-                OriginalString = text,
-                PinyinTokens = PinyinProcessor.GetTokens(text)
-            });
+            _cachedItems.Add(new CachedItem(item, text));
         }
     }
 
@@ -413,11 +408,11 @@ public class PinyinSearcher<T>
 
     private static int SourceLength(T source) => source?.ToString()?.Length ?? 0;
 
-    private sealed class CachedItem
+    private sealed class CachedItem(T source, string text)
     {
-        public required T Source { get; init; }
-        public required string OriginalString { get; init; }
-        public required PinyinToken[] PinyinTokens { get; init; }
+        public T Source { get; } = source;
+        public string OriginalString { get; } = text;
+        public PinyinToken[] PinyinTokens { get; } = PinyinProcessor.GetTokens(text);
     }
 
     private readonly record struct SearchCandidate(CachedItem Item, double Weight);
