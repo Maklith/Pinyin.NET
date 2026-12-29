@@ -3,57 +3,47 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 
 namespace Pinyin.NET;
 
 public class PinyinProcessor
 {
-    /// <summary>
-    /// 初始化并加载拼音库
-    /// </summary>
+    private const char FirstChinese = '\u4e00';
+    private const char LastChinese = '\u9fa5';
+    private const string Separators = " _-.,!@#$%^&*()+=[]{}\\|;:\"'<>?/~";
+    private readonly string[]?[] _readings = new string[LastChinese - FirstChinese + 1][];
+
     public PinyinProcessor(PinyinFormat format = PinyinFormat.WithoutTone)
     {
-        // 使用 HashSet 提高 Contains 查找速度
-        _upperCharSet = new HashSet<char>
+        // A single table owns the readings. Only the original CJK range is tokenized.
+        var syllables = new Dictionary<string, string>(StringComparer.Ordinal);
+        LoadResource("Pinyin.NET.char_base_a.json");
+        LoadResource("Pinyin.NET.char_common_base_a.json");
+
+        void LoadResource(string resourceName)
         {
-            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U',
-            'V', 'W', 'X', 'Y', 'Z'
-        };
-
-        _splitCharSet = new HashSet<char>
-        {
-            ' ', '_', '-', '.', ',', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '+', '=', '[', ']', '{', '}',
-            '\\', '|', ';', ':', '"', '\'', '<', '>', '?', '/', '~'
-        };
-
-        LoadResource("Pinyin.NET.char_base_a.json", _pinyinDict, format);
-        LoadResource("Pinyin.NET.char_common_base_a.json", _pinyinFullDict, format);
-    }
-
-    private void LoadResource(string resourceName, Dictionary<string, string[]> dict, PinyinFormat format)
-    {
-        var assembly = Assembly.GetExecutingAssembly();
-        using var stream = assembly.GetManifestResourceStream(resourceName);
-        if (stream == null) return;
-
-        using var reader = new StreamReader(stream);
-        var json = reader.ReadToEnd();
-        var data = JsonSerializer.Deserialize<CharModel[]>(json);
-
-        if (data == null) return;
-
-        foreach (var item in data)
-        {
-            var pinyins = item.Pinyin;
-            if (format == PinyinFormat.WithoutTone)
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
+            if (stream is null || JsonSerializer.Deserialize<CharModel[]>(stream) is not { } data) return;
+            foreach (var item in data)
             {
-                // 去重并去声调
-                pinyins = pinyins.Select(RemoveDiacritics).Distinct().ToArray();
+                if (item.Char.Length != 1 || item.Char[0] is < FirstChinese or > LastChinese) continue;
+                ref var slot = ref _readings[item.Char[0] - FirstChinese];
+                if (slot is not null) continue; // Base dictionary takes precedence.
+                var pinyins = item.Pinyin;
+                var count = 0;
+                foreach (var raw in pinyins)
+                {
+                    if (!syllables.TryGetValue(raw, out var reading))
+                    {
+                        reading = format == PinyinFormat.WithoutTone ? RemoveDiacritics(raw) : raw;
+                        syllables.Add(raw, reading);
+                    }
+                    if (format != PinyinFormat.WithoutTone || Array.IndexOf(pinyins, reading, 0, count) < 0)
+                        pinyins[count++] = reading;
+                }
+                if (count != pinyins.Length) Array.Resize(ref pinyins, count);
+                slot = pinyins;
             }
-
-            // 避免重复键报错
-            dict.TryAdd(item.Char, pinyins);
         }
     }
 
@@ -108,11 +98,9 @@ public class PinyinProcessor
         for (var i = 0; i < text.Length; i++)
         {
             var cChar = text[i];
-            var input = cChar.ToString();
-
-            // 1. 中文处理
-            if (_chineseRegex.IsMatch(input))
+            if (cChar is >= FirstChinese and <= LastChinese)
             {
+                var input = cChar.ToString();
                 if (sb.Length > 0)
                 {
                     result.Add([sb.ToString().ToLower()]);
@@ -120,17 +108,7 @@ public class PinyinProcessor
                     sb.Clear();
                 }
 
-                string[]? pinyins = null;
-                if (_pinyinDict.TryGetValue(input, out var basePinyin))
-                {
-                    pinyins = basePinyin;
-                }
-                else if (_pinyinFullDict.TryGetValue(input, out var fullPinyin))
-                {
-                    pinyins = fullPinyin;
-                }
-
-                if (pinyins != null)
+                if (_readings[cChar - FirstChinese] is { } pinyins)
                 {
                     var list = new List<string>(pinyins);
                     if (withZhongWen) list.Add(input);
@@ -147,7 +125,7 @@ public class PinyinProcessor
             else
             {
                 // 遇到大写字母，切断之前的 buffer (驼峰分词)
-                if (_upperCharSet.Contains(cChar))
+                if (cChar is >= 'A' and <= 'Z')
                 {
                     if (sb.Length > 0)
                     {
@@ -156,10 +134,9 @@ public class PinyinProcessor
                         sb.Clear();
                     }
 
-                    sb.Append(input);
+                    sb.Append(cChar);
                 }
-                // 遇到分隔符，切断并丢弃分隔符
-                else if (_splitCharSet.Contains(cChar))
+                else if (Separators.Contains(cChar))
                 {
                     if (sb.Length > 0)
                     {
@@ -167,15 +144,13 @@ public class PinyinProcessor
                         split.Add(sb.ToString());
                         sb.Clear();
                     }
-                    result.Add([cChar.ToString().ToLower()]);
-                    split.Add(cChar.ToString());
-                    
-                    // continue; // 分隔符本身被丢弃
+                    var separator = cChar.ToString();
+                    result.Add([separator]);
+                    split.Add(separator);
                 }
-                // 普通小写字母或数字
                 else
                 {
-                    sb.Append(input);
+                    sb.Append(cChar);
                 }
             }
         }
@@ -219,21 +194,4 @@ public class PinyinProcessor
         [JsonPropertyName("pinyin")]
         public string[] Pinyin { get; } = pinyin ?? throw new JsonException("Missing pinyin in pinyin data.");
     }
-
-    #region 字符与正则定义
-
-    // 大写字母数组 (用于驼峰分词)
-    private readonly HashSet<char> _upperCharSet;
-
-    // 分隔符数组
-    private readonly HashSet<char> _splitCharSet;
-
-    // 中文匹配正则
-    private readonly Regex _chineseRegex = new("[\u4e00-\u9fa5]", RegexOptions.Compiled);
-
-    // 拼音字典缓存
-    private readonly Dictionary<string, string[]> _pinyinDict = new();
-    private readonly Dictionary<string, string[]> _pinyinFullDict = new();
-
-    #endregion
 }
